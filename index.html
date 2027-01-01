@@ -827,7 +827,7 @@ const TYPES = ['','Foods','Transport','Beauty','Sports','Travel','Entertainment'
   '3C','Housing','Gifts','Insurance','Invest','MediCare','Pets','Others',
   'Salary','Aunt','Cashback','Points','AD','Comsuming','Redeem','Exchange','Expired','Estate'];
 
-const DETAIL_MAP = {
+let DETAIL_MAP = {
   'Foods':['','Breakfast','Lunch','Dinner','Coffee','Drinks','Alcohol','Grocery','Others'],
   'Transport':['','MRT','Bus','Taxi','Train','Flight','Ferry','Car','CarPark','TPASS','Others'],
   'Beauty':['','Haircut','Clothes','Cosmetics','Contact Lens','Others'],
@@ -846,7 +846,7 @@ const DETAIL_MAP = {
   'Others':['','Behaved Buy','AD','Others'],
   '':[''],
 };
-const ALL_DETAILS = ['','Breakfast','Lunch','Dinner','Coffee','Drinks','MRT','Bus','Taxi','Train','Flight',
+let ALL_DETAILS = ['','Breakfast','Lunch','Dinner','Coffee','Drinks','MRT','Bus','Taxi','Train','Flight',
   'Haircut','Clothes','Cosmetics','Badminton','Gym','Movie','Games','Spotify','Netflix',
   'iPhone','iPad','Mac','Mortgage','Rental','Bills','Accommodation','Salary','Clinic','Others'];
 
@@ -1119,9 +1119,10 @@ function gasPost(payload) {
 
 async function fetchVendorsFromSheets(showAlert) {
   try {
-    const [vJson, aJson] = await Promise.all([
+    const [vJson, aJson, dJson] = await Promise.all([
       gasGet({ action: 'getVendors' }),
       gasGet({ action: 'getAccounts' }),
+      gasGet({ action: 'getDetails' }).catch(() => null),
     ]);
 
     let updated = [];
@@ -1139,6 +1140,22 @@ async function fetchVendorsFromSheets(showAlert) {
       ACCOUNTS = ['', ...Array.from(existing)];
       refreshAccountCombos();
       updated.push(`帳戶 ${existing.size} 筆`);
+    }
+
+    if (dJson && dJson.status === 'ok' && Array.isArray(dJson.details)) {
+      // details: [{type, detail}] from Detail List sheet; merge over built-in defaults
+      dJson.details.forEach(({type, detail}) => {
+        if (!type || !detail) return;
+        if (!DETAIL_MAP[type]) DETAIL_MAP[type] = [''];
+        if (!DETAIL_MAP[type].includes(detail)) DETAIL_MAP[type].push(detail);
+        if (!ALL_DETAILS.includes(detail)) ALL_DETAILS.push(detail);
+      });
+      const curType = getComboValue('f-type');
+      const detailWrap = document.getElementById('combo-detail');
+      if (detailWrap && detailWrap._combo) {
+        detailWrap._combo.setOptions(DETAIL_MAP[curType] || ALL_DETAILS);
+      }
+      updated.push(`細項 ${dJson.details.length} 筆`);
     }
 
     if (showAlert) alert(`清單已更新！${updated.join('、')}`);
@@ -1308,7 +1325,7 @@ function init() {
     const detailOpts = DETAIL_MAP[val] || ALL_DETAILS;
     document.getElementById('combo-detail')._combo.setOptions(detailOpts);
   });
-  createCombo('combo-detail', ALL_DETAILS, '細項');
+  createComboFreetext('combo-detail', ALL_DETAILS, '細項（可自由輸入）');
   createComboFreetext('combo-vendor', getVendorList(), '商家名稱（可自由輸入）', onVendorChange);
 
   renderRecords();
@@ -1407,6 +1424,14 @@ async function addRecord() {
     refreshVendorCombo();
     // Push new vendor to Google Sheets Vendor list
     gasPost({ action: 'addVendor', vendor }).catch(() => {});
+  }
+
+  // Save new detail to Sheets Detail List (Type list itself stays fixed)
+  if (type && detail && !(DETAIL_MAP[type] || []).includes(detail)) {
+    if (!DETAIL_MAP[type]) DETAIL_MAP[type] = [''];
+    DETAIL_MAP[type].push(detail);
+    if (!ALL_DETAILS.includes(detail)) ALL_DETAILS.push(detail);
+    gasPost({ action: 'addDetail', type, detail }).catch(() => {});
   }
 
   // Build records to save
